@@ -15,6 +15,11 @@ from typing import Any
 # Base backend directory: backend/app/config.py -> backend/
 BACKEND_DIR: Path = Path(__file__).resolve().parent.parent
 
+# ImageNet normalization parameters matching the trained EfficientNet-B0 model
+IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
+IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
+EXPECTED_CLASS_MAPPING: dict[str, int] = {"FAKE": 0, "REAL": 1}
+
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
     """Resolve a path from an environment variable or relative to BACKEND_DIR."""
@@ -116,9 +121,10 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.1.0"
-    phase: str = "Phase 1 - Project Setup and Backend Foundation"
+    app_version: str = "0.2.0"
+    phase: str = "Phase 2 - AI Model Integration"
     modality: str = "video-only"
+    # Video upload/detection API endpoints are not implemented until Phase 3+.
     inference_enabled: bool = False
 
     backend_dir: Path = BACKEND_DIR
@@ -137,6 +143,8 @@ class Settings:
         default_factory=lambda: _resolve_path("REALREEL_UPLOADS_DIR", "uploads")
     )
     device: str = field(default_factory=lambda: os.getenv("REALREEL_DEVICE", "auto"))
+    imagenet_mean: tuple[float, float, float] = IMAGENET_MEAN
+    imagenet_std: tuple[float, float, float] = IMAGENET_STD
 
 
 settings = Settings()

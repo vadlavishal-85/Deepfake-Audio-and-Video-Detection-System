@@ -1,8 +1,9 @@
 """Pydantic schemas for the REALREEL backend API.
 
-Phase 1 wires ``RootResponse`` and ``HealthResponse`` to active endpoints.
-Additional detection schemas are included as typed foundations for future
-phases and are not attached to any active endpoint yet.
+Phase 2 wires ``RootResponse`` and an expanded ``HealthResponse`` (including
+runtime package versions, EfficientNet-B0 load state, and YuNet initialization
+state) to active endpoints. Detection schemas remain unattached to HTTP routes
+until Phase 3+.
 """
 
 from __future__ import annotations
@@ -32,6 +33,42 @@ class ArtifactStatus(BaseModel):
     is_directory: bool = False
     valid: bool | None = None
     details: str | None = None
+
+
+class PackageStatus(BaseModel):
+    """Runtime availability and version of a critical ML dependency."""
+
+    available: bool
+    version: str | None = None
+    error: str | None = None
+
+
+class ModelStatus(BaseModel):
+    """Load status and checkpoint metadata for EfficientNet-B0."""
+
+    loaded: bool
+    architecture: str = "EfficientNet-B0"
+    checkpoint_path: str
+    checkpoint_exists: bool
+    class_mapping: dict[str, int] | None = None
+    class_mapping_verified: bool = False
+    weights_only_load: bool | None = None
+    epoch: int | None = None
+    validation_loss: float | None = None
+    validation_accuracy: float | None = None
+    device: str
+    error: str | None = None
+
+
+class FaceDetectorStatus(BaseModel):
+    """Initialization status for the OpenCV YuNet ONNX face detector."""
+
+    initialized: bool
+    detector_name: str = "YuNet"
+    onnx_path: str
+    onnx_exists: bool
+    opencv_version: str | None = None
+    error: str | None = None
 
 
 class ModelConfigSummary(BaseModel):
@@ -64,6 +101,11 @@ class HealthResponse(BaseModel):
     inference_enabled: bool = False
     device: str
     config_loaded: bool
+    model_loaded: bool
+    face_detector_initialized: bool
+    packages: dict[str, PackageStatus] = Field(default_factory=dict)
+    model_status: ModelStatus
+    face_detector_status: FaceDetectorStatus
     artifacts: dict[str, ArtifactStatus]
     model_config_summary: ModelConfigSummary | None = None
     warnings: list[str] = Field(default_factory=list)
@@ -77,8 +119,17 @@ class ErrorResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Phase 2+ foundation schemas (not wired to any endpoints in Phase 1)
+# Phase 2+ / Phase 3+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
+
+
+class ImagePredictionResult(BaseModel):
+    """Output schema for single-image/frame EfficientNet-B0 inference."""
+
+    fake_probability: float = Field(ge=0.0, le=1.0)
+    real_probability: float = Field(ge=0.0, le=1.0)
+    predicted_label: Literal["FAKE", "REAL"]
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class FramePrediction(BaseModel):
