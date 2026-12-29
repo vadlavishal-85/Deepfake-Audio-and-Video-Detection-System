@@ -1,44 +1,56 @@
-"""FastAPI entry point for REALREEL (Phase 1 backend foundation).
+"""FastAPI entry point for REALREEL (Phase 2 AI model integration).
 
-Only ``GET /`` and ``GET /health`` are implemented in Phase 1.
-Upload, prediction, and suspicious-interval endpoints are intentionally omitted
-until later phases.
+Only ``GET /`` and ``GET /health`` are implemented.
+On startup, the application attempts to genuinely load:
+1. ``realreel_config.json``
+2. The trained EfficientNet-B0 checkpoint (via ``RealReelModelLoader``)
+3. The YuNet ONNX face detector (via ``VideoProcessor``, initialized separately)
+
+Video upload, prediction, and suspicious-interval endpoints are intentionally
+omitted until Phase 3+.
 """
 
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import AsyncIterator
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.config import ModelConfig, load_model_config, settings, to_relative_posix
-from app.model_loader import resolve_device
+from app.model_loader import RealReelModelLoader, resolve_device
 from app.schemas import (
     ArtifactStatus,
     ErrorResponse,
+    FaceDetectorStatus,
     HealthResponse,
     ModelConfigSummary,
+    ModelStatus,
+    PackageStatus,
     RootResponse,
 )
+from app.video_processor import VideoProcessor
 
 logger = logging.getLogger("realreel.backend")
 
-app = FastAPI(
-    title=settings.app_title,
-    description=settings.app_description,
-    version=settings.app_version,
-)
+
+def _check_package(import_name: str) -> PackageStatus:
+    """Safely inspect whether a Python package is importable and read its version."""
+    try:
+        module = __import__(import_name)
+        version = getattr(module, "__version__", None)
+        return PackageStatus(available=True, version=str(version) if version else None)
+    except Exception as exc:
+        return PackageStatus(available=False, version=None, error=f"{type(exc).__name__}: {exc}")
 
 
 def _check_file_artifact(path: Path, expect_non_empty: bool = True) -> ArtifactStatus:
     """Return existence and size status for a file artifact."""
     exists = path.is_file()
     size = path.stat().st_size if exists else None
-    valid: bool | None = None
-    details: str | None = None
-
     if not exists:
         valid = False
         details = "File not found."
@@ -72,19 +84,64 @@ def _check_dir_artifact(path: Path) -> ArtifactStatus:
     )
 
 
-def _check_torchvision_warning() -> str | None:
-    """Report if torchvision is unavailable without blocking startup."""
-    try:
-        import importlib.util
+def _initialize_runtime(target_app: FastAPI) -> None:
+    """Load config, EfficientNet-B0 checkpoint, and YuNet separately at startup."""
+    target_app.state.model_config = None
+    target_app.state.config_error = None
+    target_app.state.model_loader = None
+    target_app.state.model_load_error = None
+    target_app.state.video_processor = None
+    target_app.state.face_detector_error = None
 
-        if importlib.util.find_spec("torchvision") is None:
-            return (
-                "torchvision is not installed in the current environment; "
-                "required before Phase 2 model loading and inference."
-            )
+    try:
+        model_config = load_model_config(settings.config_path)
+        target_app.state.model_config = model_config
     except Exception as exc:
-        return f"Could not verify torchvision availability: {exc}"
-    return None
+        target_app.state.config_error = f"{type(exc).__name__}: {exc}"
+        logger.error("Failed to load REALREEL config: %s", exc)
+        return
+
+    # 1. Load trained EfficientNet-B0 checkpoint
+    loader = RealReelModelLoader(model_config=model_config)
+    target_app.state.model_loader = loader
+    try:
+        loader.load_model()
+        logger.info(
+            "Loaded EfficientNet-B0 checkpoint (%s) on device=%s",
+            to_relative_posix(settings.model_path),
+            loader.device,
+        )
+    except Exception as exc:
+        target_app.state.model_load_error = f"{type(exc).__name__}: {exc}"
+        logger.error("Failed to load EfficientNet-B0 checkpoint: %s", exc)
+
+    # 2. Initialize YuNet face detector separately from EfficientNet-B0
+    processor = VideoProcessor(model_config=model_config)
+    target_app.state.video_processor = processor
+    try:
+        processor.initialize_face_detector()
+        logger.info(
+            "Initialized YuNet face detector (%s)",
+            to_relative_posix(settings.face_detector_path),
+        )
+    except Exception as exc:
+        target_app.state.face_detector_error = f"{type(exc).__name__}: {exc}"
+        logger.error("Failed to initialize YuNet face detector: %s", exc)
+
+
+@asynccontextmanager
+async def lifespan(target_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize backend model components on startup."""
+    _initialize_runtime(target_app)
+    yield
+
+
+app = FastAPI(
+    title=settings.app_title,
+    description=settings.app_description,
+    version=settings.app_version,
+    lifespan=lifespan,
+)
 
 
 @app.exception_handler(Exception)
@@ -112,8 +169,8 @@ async def root() -> RootResponse:
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
-async def health() -> HealthResponse:
-    """Return backend health, artifact availability, and loaded configuration summary."""
+async def health(request: Request) -> HealthResponse:
+    """Return backend health, ML runtime versions, model load state, and YuNet status."""
     warnings: list[str] = []
 
     config_artifact = _check_file_artifact(settings.config_path)
@@ -128,13 +185,18 @@ async def health() -> HealthResponse:
         "uploads_dir": uploads_artifact,
     }
 
-    model_config: ModelConfig | None = None
-    config_summary: ModelConfigSummary | None = None
-    config_loaded = False
+    packages = {
+        "torch": _check_package("torch"),
+        "torchvision": _check_package("torchvision"),
+        "opencv-python": _check_package("cv2"),
+    }
 
-    try:
-        model_config = load_model_config(settings.config_path)
-        config_loaded = True
+    model_config: ModelConfig | None = getattr(request.app.state, "model_config", None)
+    config_error: str | None = getattr(request.app.state, "config_error", None)
+    config_loaded = model_config is not None
+    config_summary: ModelConfigSummary | None = None
+
+    if model_config is not None:
         config_artifact.valid = True
         config_artifact.details = "JSON parsed and validated."
         config_summary = ModelConfigSummary(
@@ -154,22 +216,81 @@ async def health() -> HealthResponse:
             localization_method=model_config.localization_method,
             localization_warning=model_config.localization_warning,
         )
-    except Exception as exc:
-        config_loaded = False
+    else:
         config_artifact.valid = False
-        config_artifact.details = f"Failed to load configuration: {exc}"
-        warnings.append(f"Configuration error: {exc}")
+        details = config_error or "Configuration not loaded."
+        config_artifact.details = details
+        warnings.append(f"Configuration error: {details}")
+
+    loader: RealReelModelLoader | None = getattr(request.app.state, "model_loader", None)
+    model_load_error: str | None = getattr(request.app.state, "model_load_error", None)
+    resolved_device = loader.device if loader is not None else resolve_device()
+    model_loaded = bool(loader is not None and loader.is_loaded and loader.model is not None)
+    meta = loader.metadata if loader is not None else None
+
+    model_status = ModelStatus(
+        loaded=model_loaded,
+        architecture=model_config.model_name if model_config else "EfficientNet-B0",
+        checkpoint_path=to_relative_posix(settings.model_path),
+        checkpoint_exists=model_artifact.exists,
+        class_mapping=meta.class_mapping if meta else None,
+        class_mapping_verified=bool(loader.class_mapping_verified) if loader else False,
+        weights_only_load=meta.weights_only_load if meta else None,
+        epoch=meta.epoch if meta else None,
+        validation_loss=meta.validation_loss if meta else None,
+        validation_accuracy=meta.validation_accuracy if meta else None,
+        device=resolved_device,
+        error=model_load_error or (loader.load_error if loader else None),
+    )
+
+    processor: VideoProcessor | None = getattr(request.app.state, "video_processor", None)
+    face_detector_error: str | None = getattr(request.app.state, "face_detector_error", None)
+    face_detector_initialized = bool(
+        processor is not None
+        and processor.face_detector_initialized
+        and processor.face_detector is not None
+    )
+
+    face_detector_status = FaceDetectorStatus(
+        initialized=face_detector_initialized,
+        detector_name=model_config.face_detector if model_config else "YuNet",
+        onnx_path=to_relative_posix(settings.face_detector_path),
+        onnx_exists=yunet_artifact.exists,
+        opencv_version=(
+            processor.opencv_version
+            if processor and processor.opencv_version
+            else packages["opencv-python"].version
+        ),
+        error=face_detector_error or (processor.face_detector_error if processor else None),
+    )
+
+    for pkg_name, pkg_status in packages.items():
+        if not pkg_status.available:
+            warnings.append(f"Package '{pkg_name}' is unavailable: {pkg_status.error}")
+
+    if processor is not None:
+        warnings.extend(processor.warnings)
 
     for name, artifact in artifacts.items():
         if not artifact.exists or artifact.valid is False:
             warnings.append(f"Artifact '{name}' is not ready: {artifact.details}")
 
-    tv_warning = _check_torchvision_warning()
-    if tv_warning:
-        warnings.append(tv_warning)
+    if not model_loaded:
+        warnings.append(
+            f"EfficientNet-B0 model is not loaded: {model_status.error or 'startup load did not run.'}"
+        )
+
+    if not face_detector_initialized:
+        warnings.append(
+            f"YuNet face detector is not initialized: {face_detector_status.error or 'startup init did not run.'}"
+        )
 
     artifacts_ok = all(artifact.exists and artifact.valid is not False for artifact in artifacts.values())
-    overall_status = "ok" if (config_loaded and artifacts_ok) else "degraded"
+    overall_status = (
+        "ok"
+        if (config_loaded and artifacts_ok and model_loaded and face_detector_initialized)
+        else "degraded"
+    )
 
     return HealthResponse(
         status=overall_status,
@@ -177,8 +298,13 @@ async def health() -> HealthResponse:
         modality=settings.modality,
         phase=settings.phase,
         inference_enabled=settings.inference_enabled,
-        device=resolve_device(),
+        device=resolved_device,
         config_loaded=config_loaded,
+        model_loaded=model_loaded,
+        face_detector_initialized=face_detector_initialized,
+        packages=packages,
+        model_status=model_status,
+        face_detector_status=face_detector_status,
         artifacts=artifacts,
         model_config_summary=config_summary,
         warnings=warnings,
