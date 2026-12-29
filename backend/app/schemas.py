@@ -1,0 +1,114 @@
+"""Pydantic schemas for the REALREEL backend API.
+
+Phase 1 wires ``RootResponse`` and ``HealthResponse`` to active endpoints.
+Additional detection schemas are included as typed foundations for future
+phases and are not attached to any active endpoint yet.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class RootResponse(BaseModel):
+    """Response schema for ``GET /``."""
+
+    project: str
+    message: str
+    modality: str = "video-only"
+    phase: str
+    version: str
+    inference_enabled: bool = False
+
+
+class ArtifactStatus(BaseModel):
+    """Status summary for a required backend file or directory."""
+
+    exists: bool
+    path: str
+    size_bytes: int | None = None
+    is_directory: bool = False
+    valid: bool | None = None
+    details: str | None = None
+
+
+class ModelConfigSummary(BaseModel):
+    """Public summary of values loaded from ``realreel_config.json``."""
+
+    project: str
+    model_name: str
+    model_type: str
+    input_size: tuple[int, int]
+    classes: list[str]
+    num_classes: int
+    class_mapping: dict[str, int]
+    video_aggregation: str
+    video_classification_threshold: float
+    frame_suspiciousness_threshold: float
+    sampling_interval_seconds: float
+    frames_per_video: int
+    face_detector: str
+    localization_method: str
+    localization_warning: str
+
+
+class HealthResponse(BaseModel):
+    """Response schema for ``GET /health``."""
+
+    status: Literal["ok", "degraded"]
+    project: str
+    modality: str = "video-only"
+    phase: str
+    inference_enabled: bool = False
+    device: str
+    config_loaded: bool
+    artifacts: dict[str, ArtifactStatus]
+    model_config_summary: ModelConfigSummary | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ErrorResponse(BaseModel):
+    """Standard JSON error payload."""
+
+    detail: str
+    error_type: str
+
+
+# ---------------------------------------------------------------------------
+# Phase 2+ foundation schemas (not wired to any endpoints in Phase 1)
+# ---------------------------------------------------------------------------
+
+
+class FramePrediction(BaseModel):
+    """Schema placeholder for a single sampled frame's classification output."""
+
+    frame_index: int = Field(ge=0)
+    timestamp_seconds: float = Field(ge=0.0)
+    face_detected: bool
+    fake_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    real_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    is_suspicious: bool | None = None
+
+
+class SuspiciousInterval(BaseModel):
+    """Schema placeholder for a heuristically grouped suspicious interval."""
+
+    start_time_seconds: float = Field(ge=0.0)
+    end_time_seconds: float = Field(ge=0.0)
+    suspicious_frame_count: int = Field(ge=1)
+    average_fake_probability: float = Field(ge=0.0, le=1.0)
+
+
+class VideoAnalysisResponse(BaseModel):
+    """Schema placeholder for future video-level detection responses."""
+
+    filename: str
+    predicted_label: Literal["FAKE", "REAL"]
+    average_real_probability: float = Field(ge=0.0, le=1.0)
+    threshold: float = Field(ge=0.0, le=1.0)
+    frames_analyzed: int = Field(ge=0)
+    frame_predictions: list[FramePrediction] = Field(default_factory=list)
+    suspicious_intervals: list[SuspiciousInterval] = Field(default_factory=list)
+    localization_warning: str

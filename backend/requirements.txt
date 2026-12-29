@@ -1,0 +1,13 @@
+# REALREEL Backend Dependencies (Phase 1 Foundation)
+# Install inside a virtual environment compatible with your PyTorch / torchvision wheels.
+# Note: Python 3.10-3.12 is typically the safest target for prebuilt PyTorch + torchvision wheels.
+
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
+torch>=2.2.0
+torchvision>=0.17.0
+opencv-python>=4.9.0
+numpy>=1.26.0
+pillow>=10.0.0
+pydantic>=2.7.0

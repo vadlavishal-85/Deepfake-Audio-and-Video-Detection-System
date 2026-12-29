@@ -1,0 +1,22 @@
+{
+    "project": "REALREEL",
+    "model_name": "EfficientNet-B0",
+    "model_type": "video_frame_classifier",
+    "input_size": [
+        224,
+        224
+    ],
+    "classes": [
+        "FAKE",
+        "REAL"
+    ],
+    "num_classes": 2,
+    "video_aggregation": "average_real_probability",
+    "video_classification_threshold": 0.7,
+    "frame_suspiciousness_threshold": 0.7,
+    "sampling_interval_seconds": 1.1,
+    "frames_per_video": 10,
+    "face_detector": "YuNet",
+    "localization_method": "heuristic_frame_score_grouping",
+    "localization_warning": "Estimated suspicious intervals; not ground-truth-validated."
+}

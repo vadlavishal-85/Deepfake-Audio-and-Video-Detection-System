@@ -1,0 +1,80 @@
+# Python caches & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+secrets.*
+*.secret
+*.pem
+*.key
+
+# Uploaded videos & temporary media files
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.flv
+*.wmv
+*.tmp
+temp/
+tmp/
+
+# Logs & caches
+*.log
+.cache/
+
+# IDE / OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Frontend dependencies & build outputs (future phases)
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+
+# Unnecessary datasets, archives, raw Kaggle exports, and duplicate files
+REALREEL_artifacts/
+datasets/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+
+# Model artifacts & large weights
+# Ignore stray/duplicate checkpoints and ONNX files everywhere by default,
+# while deliberately keeping the deployment artifacts under backend/models/.
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.onnx
+!backend/models/realreel_efficientnet_b0.pth
+!backend/models/face_detection_yunet_2023mar.onnx
+
+# Note: backend/models/realreel_efficientnet_b0.pth is ~39.8 MB (under GitHub's
+# 50 MB warning and 100 MB hard limits). Consider tracking it with Git LFS
+# before pushing if you want to keep repository clone size small.
