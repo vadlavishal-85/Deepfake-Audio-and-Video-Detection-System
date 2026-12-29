@@ -1,13 +1,20 @@
-# REALREEL Backend Dependencies (Phase 1 Foundation)
-# Install inside a virtual environment compatible with your PyTorch / torchvision wheels.
-# Note: Python 3.10-3.12 is typically the safest target for prebuilt PyTorch + torchvision wheels.
+# REALREEL Backend Dependencies (Verified in backend/.venv with Python 3.13.9)
+#
+# For CPU-only machines (recommended to avoid pulling CUDA packages):
+#   pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+#
+# Note: Python 3.12 was not installed on this machine; Python 3.13.9 was used
+# to create backend/.venv without modifying system-wide Python installations.
 
-fastapi>=0.115.0
-uvicorn>=0.30.0
-python-multipart>=0.0.9
-torch>=2.2.0
-torchvision>=0.17.0
-opencv-python>=4.9.0
-numpy>=1.26.0
-pillow>=10.0.0
-pydantic>=2.7.0
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+fastapi==0.170.3
+uvicorn==0.58.0
+python-multipart==0.0.37
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu
+opencv-python==5.1.0.95
+numpy==2.5.5
+pillow==13.0.0
+pydantic==2.14.4
