@@ -1,4 +1,4 @@
-"""EfficientNet-B0 checkpoint loader, preprocessing, and frame inference.
+"""EfficientNet-B0 checkpoint loader, preprocessing, and frame-level inference.
 
 Phase 2 integrates the trained REALREEL EfficientNet-B0 checkpoint:
 - Instantiates ``torchvision.models.efficientnet_b0(weights=None)`` with a
@@ -6,11 +6,13 @@ Phase 2 integrates the trained REALREEL EfficientNet-B0 checkpoint:
 - Loads the trained ``model_state_dict`` (prefers ``weights_only=True``).
 - Verifies class mapping (``FAKE = 0``, ``REAL = 1``).
 - Applies RGB resize (224x224) + ImageNet normalization.
-- Runs real frame/image prediction under ``model.eval()`` and
-  ``torch.inference_mode()``.
 
-Video upload, frame sampling, and timestamp localization are NOT implemented
-here and remain deferred to later phases.
+Phase 4 adds strict frame-level and batch inference over processed RGB frames:
+- Validates image shape, dtype, and finiteness of model outputs.
+- Preserves ``face_crop`` vs ``full_frame_fallback`` source identification,
+  frame index, timestamp, and original frame order.
+- Isolates per-frame failures so one bad frame never erases other predictions.
+- Does NOT aggregate predictions into video-level scores or locate intervals.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Sequence
 
 from app.config import (
     EXPECTED_CLASS_MAPPING,
@@ -28,6 +30,16 @@ from app.config import (
     settings,
     to_relative_posix,
 )
+from app.schemas import (
+    BatchFrameInferenceResult,
+    FrameInferenceResult,
+    ImagePredictionResult,
+)
+
+if TYPE_CHECKING:
+    import numpy as np
+
+    from app.video_processor import ProcessedSampledFrame
 
 REQUIRED_CHECKPOINT_KEY = "model_state_dict"
 
@@ -149,6 +161,39 @@ def build_inference_transform(input_size: tuple[int, int] = (224, 224)) -> Any:
     )
 
 
+def _validate_rgb_image_array(
+    image: Any,
+    expected_size: tuple[int, int] | None = None,
+) -> "np.ndarray":
+    """Strictly validate a processed RGB ``uint8`` image array for frame inference."""
+    import numpy as np
+
+    if image is None:
+        raise ValueError("Input RGB image is None.")
+    if not isinstance(image, np.ndarray):
+        raise TypeError(
+            f"Expected numpy.ndarray for RGB frame inference, got {type(image).__name__}."
+        )
+    if image.size == 0:
+        raise ValueError("Input RGB image array is empty.")
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError(
+            f"Expected RGB image shape (H, W, 3), got {tuple(image.shape)}."
+        )
+    if image.dtype != np.uint8:
+        raise ValueError(
+            f"Expected RGB image dtype uint8, got {image.dtype}."
+        )
+    if expected_size is not None:
+        expected_h, expected_w = int(expected_size[0]), int(expected_size[1])
+        if (int(image.shape[0]), int(image.shape[1])) != (expected_h, expected_w):
+            raise ValueError(
+                f"Expected RGB image dimensions ({expected_h}, {expected_w}), "
+                f"got ({int(image.shape[0])}, {int(image.shape[1])})."
+            )
+    return image
+
+
 def _to_rgb_pil(image: Any, is_bgr: bool = False) -> Any:
     """Convert a supported image input to an RGB ``PIL.Image.Image``."""
     import numpy as np
@@ -187,8 +232,47 @@ def _to_rgb_pil(image: Any, is_bgr: bool = False) -> Any:
     )
 
 
+def _probabilities_to_prediction(
+    probabilities: Any,
+    class_mapping: dict[str, int],
+    prob_sum_tolerance: float = 1e-4,
+) -> ImagePredictionResult:
+    """Validate a single-sample probability vector and build ``ImagePredictionResult``."""
+    fake_idx = class_mapping["FAKE"]
+    real_idx = class_mapping["REAL"]
+
+    fake_prob = float(probabilities[0, fake_idx].item())
+    real_prob = float(probabilities[0, real_idx].item())
+
+    if not (math.isfinite(fake_prob) and math.isfinite(real_prob)):
+        raise RuntimeError("Model produced non-finite probabilities.")
+    if fake_prob < 0.0 or real_prob < 0.0:
+        raise RuntimeError(
+            f"Model produced negative probabilities: fake={fake_prob}, real={real_prob}."
+        )
+    prob_sum = fake_prob + real_prob
+    if not math.isclose(prob_sum, 1.0, rel_tol=prob_sum_tolerance, abs_tol=prob_sum_tolerance):
+        raise RuntimeError(
+            f"Model probabilities must sum to approximately 1.0, got {prob_sum:.6f}."
+        )
+
+    if fake_prob >= real_prob:
+        predicted_label = "FAKE"
+        confidence = fake_prob
+    else:
+        predicted_label = "REAL"
+        confidence = real_prob
+
+    return ImagePredictionResult(
+        fake_probability=fake_prob,
+        real_probability=real_prob,
+        predicted_label=predicted_label,
+        confidence=confidence,
+    )
+
+
 class RealReelModelLoader:
-    """Loader and single-frame predictor for the trained EfficientNet-B0 model."""
+    """Loader and frame-level predictor for the trained EfficientNet-B0 model."""
 
     def __init__(
         self,
@@ -220,6 +304,14 @@ class RealReelModelLoader:
             raise ValueError(
                 f"Checkpoint class_mapping {checkpoint_mapping} does not match expected {expected}."
             )
+
+    def _ensure_loaded(self) -> dict[str, int]:
+        """Confirm the model is initialized and return its verified class mapping."""
+        if not self.is_loaded or self.model is None or self.metadata is None:
+            raise RuntimeError(
+                "EfficientNet-B0 model is not loaded. Call load_model() first."
+            )
+        return self.metadata.class_mapping or self.model_config.class_mapping
 
     def load_model(self) -> Any:
         """Instantiate EfficientNet-B0, load trained weights, and prepare transforms."""
@@ -293,38 +385,123 @@ class RealReelModelLoader:
         self.model.eval()
         with torch.inference_mode():
             logits = self.model(batch_tensor.to(self.device))
+            if logits.ndim != 2 or int(logits.shape[1]) != self.model_config.num_classes:
+                raise RuntimeError(
+                    f"Expected logits shape [batch_size, {self.model_config.num_classes}], "
+                    f"got {tuple(logits.shape)}."
+                )
+            if not bool(torch.isfinite(logits).all().item()):
+                raise RuntimeError("Model produced non-finite logits.")
             probabilities = torch.softmax(logits, dim=1)
+            if not bool(torch.isfinite(probabilities).all().item()):
+                raise RuntimeError("Model produced non-finite probabilities.")
         return probabilities
+
+    def predict_rgb_frame(
+        self,
+        image: Any,
+        require_exact_size: bool = True,
+    ) -> ImagePredictionResult:
+        """Run validated EfficientNet-B0 inference on one processed RGB ``uint8`` frame."""
+        mapping = self._ensure_loaded()
+        expected_size = self.model_config.input_size if require_exact_size else None
+        rgb_array = _validate_rgb_image_array(image, expected_size=expected_size)
+        batch_tensor = self.preprocess_image(rgb_array, is_bgr=False)
+        probabilities = self.predict_tensor(batch_tensor)
+        return _probabilities_to_prediction(probabilities, mapping)
 
     def predict_image(self, image: Any, is_bgr: bool = False) -> dict[str, Any]:
         """Run real EfficientNet-B0 prediction on a single RGB (or BGR) image/frame."""
-        if not self.is_loaded or self.model is None or self.metadata is None:
-            raise RuntimeError(
-                "EfficientNet-B0 model is not loaded. Call load_model() first."
-            )
-
+        mapping = self._ensure_loaded()
         batch_tensor = self.preprocess_image(image, is_bgr=is_bgr)
         probabilities = self.predict_tensor(batch_tensor)
+        return _probabilities_to_prediction(probabilities, mapping).model_dump()
 
-        mapping = self.metadata.class_mapping or self.model_config.class_mapping
-        fake_idx = mapping["FAKE"]
-        real_idx = mapping["REAL"]
+    def predict_processed_frames(
+        self,
+        processed_frames: Sequence["ProcessedSampledFrame"],
+    ) -> BatchFrameInferenceResult:
+        """Run per-frame inference on Phase 3B processed frames without aggregation.
 
-        fake_prob = float(probabilities[0, fake_idx].item())
-        real_prob = float(probabilities[0, real_idx].item())
-        if not (math.isfinite(fake_prob) and math.isfinite(real_prob)):
-            raise RuntimeError("Model produced non-finite probabilities.")
+        Preserves original frame ordering, timestamps, ``face_detected``, and
+        ``input_source`` (``face_crop`` vs ``full_frame_fallback``). Failures on
+        individual frames are isolated and recorded in ``inference_status="error"``
+        so valid predictions for other frames are preserved.
+        """
+        mapping = self._ensure_loaded()
 
-        if fake_prob >= real_prob:
-            predicted_label = "FAKE"
-            confidence = fake_prob
-        else:
-            predicted_label = "REAL"
-            confidence = real_prob
+        frame_results: list[FrameInferenceResult] = []
+        succeeded_count = 0
+        failed_count = 0
+        face_crop_count = 0
+        fallback_count = 0
 
-        return {
-            "fake_probability": fake_prob,
-            "real_probability": real_prob,
-            "predicted_label": predicted_label,
-            "confidence": confidence,
-        }
+        for item in processed_frames:
+            meta = item.metadata
+            if meta.input_source == "face_crop":
+                face_crop_count += 1
+            else:
+                fallback_count += 1
+
+            try:
+                pred = self.predict_rgb_frame(item.processed_image, require_exact_size=True)
+                succeeded_count += 1
+                frame_results.append(
+                    FrameInferenceResult(
+                        frame_index=meta.frame_index,
+                        timestamp_seconds=meta.timestamp_seconds,
+                        input_source=meta.input_source,
+                        face_detected=meta.face_detected,
+                        fake_probability=pred.fake_probability,
+                        real_probability=pred.real_probability,
+                        predicted_label=pred.predicted_label,
+                        confidence=pred.confidence,
+                        inference_status="success",
+                        error=None,
+                    )
+                )
+            except Exception as exc:
+                failed_count += 1
+                frame_results.append(
+                    FrameInferenceResult(
+                        frame_index=meta.frame_index,
+                        timestamp_seconds=meta.timestamp_seconds,
+                        input_source=meta.input_source,
+                        face_detected=meta.face_detected,
+                        fake_probability=None,
+                        real_probability=None,
+                        predicted_label=None,
+                        confidence=None,
+                        inference_status="error",
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+                )
+
+        return BatchFrameInferenceResult(
+            model_name=self.model_config.model_name,
+            device=self.device,
+            class_mapping=dict(mapping),
+            total_frames=len(processed_frames),
+            succeeded_count=succeeded_count,
+            failed_count=failed_count,
+            face_crop_count=face_crop_count,
+            fallback_count=fallback_count,
+            frames=frame_results,
+        )
+
+
+def predict_frame(
+    image: Any,
+    model_loader: RealReelModelLoader,
+    require_exact_size: bool = True,
+) -> ImagePredictionResult:
+    """Reusable helper to predict a single processed RGB frame via an initialized loader."""
+    return model_loader.predict_rgb_frame(image, require_exact_size=require_exact_size)
+
+
+def predict_batch_frames(
+    processed_frames: Sequence["ProcessedSampledFrame"],
+    model_loader: RealReelModelLoader,
+) -> BatchFrameInferenceResult:
+    """Reusable helper to run frame-level inference across Phase 3B processed frames."""
+    return model_loader.predict_processed_frames(processed_frames)

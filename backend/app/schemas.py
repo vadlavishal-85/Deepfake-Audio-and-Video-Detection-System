@@ -237,6 +237,40 @@ class SampledFrameFaceResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Phase 4 EfficientNet-B0 frame-level inference schemas
+# ---------------------------------------------------------------------------
+
+
+class FrameInferenceResult(BaseModel):
+    """Per-frame EfficientNet-B0 inference outcome preserving Phase 3A/3B metadata."""
+
+    frame_index: int = Field(ge=0)
+    timestamp_seconds: float = Field(ge=0.0)
+    input_source: Literal["face_crop", "full_frame_fallback"]
+    face_detected: bool
+    fake_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    real_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    predicted_label: Literal["FAKE", "REAL"] | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    inference_status: Literal["success", "error"]
+    error: str | None = None
+
+
+class BatchFrameInferenceResult(BaseModel):
+    """Collection of per-frame inference outputs (no video-level aggregation)."""
+
+    model_name: str
+    device: str
+    class_mapping: dict[str, int]
+    total_frames: int = Field(ge=0)
+    succeeded_count: int = Field(ge=0)
+    failed_count: int = Field(ge=0)
+    face_crop_count: int = Field(ge=0)
+    fallback_count: int = Field(ge=0)
+    frames: list[FrameInferenceResult] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
 # Phase 2+ / Phase 3B+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
 
