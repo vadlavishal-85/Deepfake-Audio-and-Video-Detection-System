@@ -119,7 +119,50 @@ class ErrorResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Phase 2+ / Phase 3+ schemas (not wired to HTTP endpoints yet)
+# Phase 3A video inspection & frame-sampling schemas
+# ---------------------------------------------------------------------------
+
+
+class VideoMetadata(BaseModel):
+    """Metadata extracted from a video file using OpenCV ``VideoCapture``."""
+
+    filename: str
+    duration_seconds: float | None = Field(default=None, ge=0.0)
+    fps: float | None = Field(default=None, ge=0.0)
+    total_frames: int = Field(ge=0)
+    width: int = Field(ge=0)
+    height: int = Field(ge=0)
+    resolution: str
+    codec: str | None = None
+    can_open: bool
+    can_decode: bool
+    error: str | None = None
+
+
+class SampledFrameInfo(BaseModel):
+    """Metadata describing a single deterministically sampled video frame."""
+
+    frame_index: int = Field(ge=0)
+    timestamp_seconds: float = Field(ge=0.0)
+    original_width: int = Field(gt=0)
+    original_height: int = Field(gt=0)
+    preprocessed_width: int | None = Field(default=None, gt=0)
+    preprocessed_height: int | None = Field(default=None, gt=0)
+
+
+class VideoSamplingResult(BaseModel):
+    """Structured result of inspecting and uniformly sampling a video."""
+
+    metadata: VideoMetadata
+    sampling_strategy: str
+    requested_frame_count: int = Field(ge=1)
+    sampled_frame_count: int = Field(ge=0)
+    frame_indices: list[int] = Field(default_factory=list)
+    frames: list[SampledFrameInfo] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2+ / Phase 3B+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
 
 

@@ -19,6 +19,7 @@ BACKEND_DIR: Path = Path(__file__).resolve().parent.parent
 IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
 IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
 EXPECTED_CLASS_MAPPING: dict[str, int] = {"FAKE": 0, "REAL": 1}
+DEFAULT_SAMPLING_STRATEGY: str = "uniform"
 
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
@@ -61,6 +62,16 @@ class ModelConfig:
     def class_mapping(self) -> dict[str, int]:
         """Return label-to-index mapping preserving exported class ordering."""
         return {label: idx for idx, label in enumerate(self.classes)}
+
+    @property
+    def input_height(self) -> int:
+        """Return configured model input height."""
+        return self.input_size[0]
+
+    @property
+    def input_width(self) -> int:
+        """Return configured model input width."""
+        return self.input_size[1]
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ModelConfig":
@@ -121,11 +132,12 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.2.0"
-    phase: str = "Phase 2 - AI Model Integration"
+    app_version: str = "0.3.0"
+    phase: str = "Phase 3A - Video Inspection, Frame Sampling and Preprocessing"
     modality: str = "video-only"
-    # Video upload/detection API endpoints are not implemented until Phase 3+.
+    # Video upload/detection API endpoints are not implemented until later phases.
     inference_enabled: bool = False
+    sampling_strategy: str = DEFAULT_SAMPLING_STRATEGY
 
     backend_dir: Path = BACKEND_DIR
     config_path: Path = field(
