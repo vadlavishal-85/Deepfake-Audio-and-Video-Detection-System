@@ -24,6 +24,7 @@ DEFAULT_FACE_CROP_PADDING_RATIO: float = 0.20
 DEFAULT_FACE_SCORE_THRESHOLD: float = 0.6
 DEFAULT_FACE_NMS_THRESHOLD: float = 0.3
 DEFAULT_FACE_TOP_K: int = 5000
+DEFAULT_INTERVAL_GAP_MULTIPLIER: float = 1.5
 
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
@@ -136,8 +137,8 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.6.0"
-    phase: str = "Phase 5 - Video-Level Score Aggregation"
+    app_version: str = "0.7.0"
+    phase: str = "Phase 6 - Suspicious Interval Identification"
     modality: str = "video-only"
     # Video upload/detection API endpoints are not implemented until later phases.
     inference_enabled: bool = False
@@ -146,6 +147,7 @@ class Settings:
     face_score_threshold: float = DEFAULT_FACE_SCORE_THRESHOLD
     face_nms_threshold: float = DEFAULT_FACE_NMS_THRESHOLD
     face_top_k: int = DEFAULT_FACE_TOP_K
+    interval_gap_multiplier: float = DEFAULT_INTERVAL_GAP_MULTIPLIER
 
     backend_dir: Path = BACKEND_DIR
     config_path: Path = field(

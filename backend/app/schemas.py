@@ -301,6 +301,27 @@ class FailedFrameError(BaseModel):
     error: str
 
 
+# ---------------------------------------------------------------------------
+# Phase 6 estimated suspicious interval schema
+# ---------------------------------------------------------------------------
+
+
+class EstimatedSuspiciousInterval(BaseModel):
+    """Estimated suspicious interval produced by heuristic sampled-frame grouping.
+
+    These intervals are heuristic estimates only and are NOT exact manipulated
+    segments or ground-truth-validated boundaries.
+    """
+
+    start_time_seconds: float = Field(ge=0.0)
+    end_time_seconds: float = Field(ge=0.0)
+    duration_seconds: float = Field(ge=0.0)
+    suspicious_frame_count: int = Field(ge=1)
+    frame_indices: list[int] = Field(default_factory=list)
+    mean_fake_probability: float = Field(ge=0.0, le=1.0)
+    max_fake_probability: float = Field(ge=0.0, le=1.0)
+
+
 class VideoPredictionResult(BaseModel):
     """Video-level deepfake classification result preserving frame-level records."""
 
@@ -314,6 +335,9 @@ class VideoPredictionResult(BaseModel):
     summary: FramePredictionSummary
     failed_errors: list[FailedFrameError] = Field(default_factory=list)
     frames: list[FrameInferenceResult] = Field(default_factory=list)
+    estimated_suspicious_intervals: list[EstimatedSuspiciousInterval] = Field(default_factory=list)
+    localization_method: str | None = None
+    localization_warning: str | None = None
     video_metadata: VideoMetadata | None = None
     error: str | None = None
 

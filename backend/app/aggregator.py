@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.config import ModelConfig
+from app.localizer import identify_suspicious_intervals
 from app.schemas import (
     BatchFrameInferenceResult,
     FailedFrameError,
@@ -95,6 +96,9 @@ def aggregate_video_predictions(
             ),
             failed_errors=[],
             frames=[],
+            estimated_suspicious_intervals=[],
+            localization_method=model_config.localization_method,
+            localization_warning=model_config.localization_warning,
             video_metadata=video_metadata,
             error="No frame predictions available for video-level aggregation.",
         )
@@ -163,6 +167,9 @@ def aggregate_video_predictions(
             summary=summary,
             failed_errors=failed_errors,
             frames=raw_frames,
+            estimated_suspicious_intervals=[],
+            localization_method=model_config.localization_method,
+            localization_warning=model_config.localization_warning,
             video_metadata=video_metadata,
             error="All sampled frames failed inference; cannot produce a video-level label.",
         )
@@ -195,6 +202,12 @@ def aggregate_video_predictions(
         max_real_probability=max_real,
     )
     status = "partial" if failed_count > 0 else "success"
+    video_duration = video_metadata.duration_seconds if video_metadata is not None else None
+    estimated_intervals = identify_suspicious_intervals(
+        frames=raw_frames,
+        model_config=model_config,
+        video_duration_seconds=video_duration,
+    )
 
     return VideoPredictionResult(
         filename=filename,
@@ -207,6 +220,9 @@ def aggregate_video_predictions(
         summary=summary,
         failed_errors=failed_errors,
         frames=raw_frames,
+        estimated_suspicious_intervals=estimated_intervals,
+        localization_method=model_config.localization_method,
+        localization_warning=model_config.localization_warning,
         video_metadata=video_metadata,
         error=None,
     )
