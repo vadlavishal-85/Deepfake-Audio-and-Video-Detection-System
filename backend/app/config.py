@@ -141,11 +141,11 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.8.0"
-    phase: str = "Phase 7 - Video Upload and Validation API"
+    app_version: str = "0.9.0"
+    phase: str = "Phase 8 - Backend Detection API Integration"
     modality: str = "video-only"
-    # Detection endpoints are not implemented yet; upload validation runs no inference.
-    inference_enabled: bool = False
+    # Indicates that the detection API endpoint is registered and enabled.
+    inference_enabled: bool = True
     sampling_strategy: str = DEFAULT_SAMPLING_STRATEGY
     face_crop_padding_ratio: float = DEFAULT_FACE_CROP_PADDING_RATIO
     face_score_threshold: float = DEFAULT_FACE_SCORE_THRESHOLD

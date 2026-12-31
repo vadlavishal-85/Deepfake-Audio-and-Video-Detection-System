@@ -13,6 +13,7 @@ omitted until Phase 3+.
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -21,6 +22,7 @@ from fastapi import FastAPI, File, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from app.config import ModelConfig, load_model_config, settings, to_relative_posix
+from app.detection_service import DetectionServiceError, detect_uploaded_video
 from app.model_loader import RealReelModelLoader, resolve_device
 from app.schemas import (
     ArtifactStatus,
@@ -31,6 +33,7 @@ from app.schemas import (
     ModelStatus,
     PackageStatus,
     RootResponse,
+    VideoPredictionResult,
     VideoUploadResponse,
 )
 from app.upload_service import UploadValidationError, save_and_validate_video_upload
@@ -94,6 +97,7 @@ def _initialize_runtime(target_app: FastAPI) -> None:
     target_app.state.model_load_error = None
     target_app.state.video_processor = None
     target_app.state.face_detector_error = None
+    target_app.state.inference_lock = threading.Lock()
 
     try:
         model_config = load_model_config(settings.config_path)
@@ -144,6 +148,19 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(DetectionServiceError)
+async def detection_service_exception_handler(
+    request: Request,
+    exc: DetectionServiceError,
+) -> JSONResponse:
+    """Return structured JSON for detection errors without leaking internal paths."""
+    payload = ErrorResponse(detail=exc.detail, error_type=exc.error_type)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=payload.model_dump(),
+    )
 
 
 @app.exception_handler(UploadValidationError)
@@ -307,6 +324,11 @@ async def health(request: Request) -> HealthResponse:
         else "degraded"
     )
 
+    detection_endpoint_registered = any(
+        getattr(route, "path", None) == "/api/v1/videos/{video_id}/detect"
+        for route in request.app.routes
+    )
+
     return HealthResponse(
         status=overall_status,
         project=settings.app_name,
@@ -317,6 +339,7 @@ async def health(request: Request) -> HealthResponse:
         config_loaded=config_loaded,
         model_loaded=model_loaded,
         face_detector_initialized=face_detector_initialized,
+        detection_endpoint_registered=detection_endpoint_registered,
         packages=packages,
         model_status=model_status,
         face_detector_status=face_detector_status,
@@ -341,3 +364,41 @@ async def health(request: Request) -> HealthResponse:
 async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
     """Upload and validate an MP4 video without executing deepfake detection."""
     return await save_and_validate_video_upload(file)
+
+
+@app.post(
+    "/api/v1/videos/{video_id}/detect",
+    response_model=VideoPredictionResult,
+    status_code=status.HTTP_200_OK,
+    tags=["Videos"],
+    responses={
+        400: {"model": ErrorResponse, "description": "Invalid video ID format"},
+        404: {"model": ErrorResponse, "description": "Uploaded video not found"},
+        422: {
+            "model": VideoPredictionResult,
+            "description": "Video unreadable or insufficient usable frames for classification",
+        },
+        500: {"model": ErrorResponse, "description": "Unexpected internal server error"},
+    },
+)
+def detect_video(video_id: str, request: Request) -> VideoPredictionResult | JSONResponse:
+    """Run the REALREEL video-only detection pipeline on an uploaded video.
+
+    Uses a synchronous handler so FastAPI executes CPU-bound inference in a
+    worker threadpool without blocking the asyncio event loop. Concurrency on
+    shared EfficientNet-B0/YuNet state is serialized via ``app.state.inference_lock``.
+    """
+    result = detect_uploaded_video(
+        video_id=video_id,
+        video_processor=getattr(request.app.state, "video_processor", None),
+        model_loader=getattr(request.app.state, "model_loader", None),
+        model_config=getattr(request.app.state, "model_config", None),
+        uploads_dir=None,
+        inference_lock=getattr(request.app.state, "inference_lock", None),
+    )
+    if result.aggregation_status in ("failed", "insufficient_data"):
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=result.model_dump(),
+        )
+    return result

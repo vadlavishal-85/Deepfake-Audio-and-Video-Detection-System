@@ -103,6 +103,7 @@ class HealthResponse(BaseModel):
     config_loaded: bool
     model_loaded: bool
     face_detector_initialized: bool
+    detection_endpoint_registered: bool = True
     packages: dict[str, PackageStatus] = Field(default_factory=dict)
     model_status: ModelStatus
     face_detector_status: FaceDetectorStatus
@@ -325,6 +326,7 @@ class EstimatedSuspiciousInterval(BaseModel):
 class VideoPredictionResult(BaseModel):
     """Video-level deepfake classification result preserving frame-level records."""
 
+    video_id: str | None = None
     filename: str | None = None
     aggregation_status: Literal["success", "partial", "failed", "insufficient_data"]
     aggregation_method: str
@@ -339,6 +341,7 @@ class VideoPredictionResult(BaseModel):
     localization_method: str | None = None
     localization_warning: str | None = None
     video_metadata: VideoMetadata | None = None
+    message: str | None = None
     error: str | None = None
 
 

@@ -243,7 +243,7 @@ class TestVideoUploadApiPhase7(unittest.TestCase):
         r_root = self.client.get("/")
         self.assertEqual(r_root.status_code, 200)
         self.assertEqual(r_root.json()["project"], "REALREEL")
-        self.assertFalse(r_root.json()["inference_enabled"])
+        self.assertTrue(r_root.json()["inference_enabled"])
 
         r_health = self.client.get("/health")
         self.assertEqual(r_health.status_code, 200)
@@ -252,7 +252,8 @@ class TestVideoUploadApiPhase7(unittest.TestCase):
         self.assertTrue(body["config_loaded"])
         self.assertTrue(body["model_loaded"])
         self.assertTrue(body["face_detector_initialized"])
-        self.assertFalse(body["inference_enabled"])
+        self.assertTrue(body["detection_endpoint_registered"])
+        self.assertTrue(body["inference_enabled"])
 
 
 if __name__ == "__main__":
