@@ -271,6 +271,54 @@ class BatchFrameInferenceResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Phase 5 video-level score aggregation schemas
+# ---------------------------------------------------------------------------
+
+
+class VideoProbabilityStats(BaseModel):
+    """Aggregated probability statistics across successful frame predictions."""
+
+    average_real_probability: float = Field(ge=0.0, le=1.0)
+    average_fake_probability: float = Field(ge=0.0, le=1.0)
+    min_real_probability: float = Field(ge=0.0, le=1.0)
+    max_real_probability: float = Field(ge=0.0, le=1.0)
+
+
+class FramePredictionSummary(BaseModel):
+    """Counts summarizing sampled, successful, failed, and source frame types."""
+
+    total_sampled_frames: int = Field(ge=0)
+    successful_frames: int = Field(ge=0)
+    failed_frames: int = Field(ge=0)
+    successful_face_crop_frames: int = Field(ge=0)
+    successful_fallback_frames: int = Field(ge=0)
+
+
+class FailedFrameError(BaseModel):
+    """Error detail retained for a frame whose inference failed."""
+
+    frame_index: int = Field(ge=0)
+    error: str
+
+
+class VideoPredictionResult(BaseModel):
+    """Video-level deepfake classification result preserving frame-level records."""
+
+    filename: str | None = None
+    aggregation_status: Literal["success", "partial", "failed", "insufficient_data"]
+    aggregation_method: str
+    threshold: float = Field(ge=0.0, le=1.0)
+    predicted_label: Literal["FAKE", "REAL"] | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    stats: VideoProbabilityStats | None = None
+    summary: FramePredictionSummary
+    failed_errors: list[FailedFrameError] = Field(default_factory=list)
+    frames: list[FrameInferenceResult] = Field(default_factory=list)
+    video_metadata: VideoMetadata | None = None
+    error: str | None = None
+
+
+# ---------------------------------------------------------------------------
 # Phase 2+ / Phase 3B+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
 

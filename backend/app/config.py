@@ -136,8 +136,8 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.5.0"
-    phase: str = "Phase 4 - EfficientNet-B0 Frame-Level Inference"
+    app_version: str = "0.6.0"
+    phase: str = "Phase 5 - Video-Level Score Aggregation"
     modality: str = "video-only"
     # Video upload/detection API endpoints are not implemented until later phases.
     inference_enabled: bool = False
