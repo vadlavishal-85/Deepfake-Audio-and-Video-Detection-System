@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, File, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from app.config import ModelConfig, load_model_config, settings, to_relative_posix
@@ -31,7 +31,9 @@ from app.schemas import (
     ModelStatus,
     PackageStatus,
     RootResponse,
+    VideoUploadResponse,
 )
+from app.upload_service import UploadValidationError, save_and_validate_video_upload
 from app.video_processor import VideoProcessor
 
 logger = logging.getLogger("realreel.backend")
@@ -142,6 +144,19 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(UploadValidationError)
+async def upload_validation_exception_handler(
+    request: Request,
+    exc: UploadValidationError,
+) -> JSONResponse:
+    """Return structured JSON for rejected video uploads without leaking internal paths."""
+    payload = ErrorResponse(detail=exc.detail, error_type=exc.error_type)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=payload.model_dump(),
+    )
 
 
 @app.exception_handler(Exception)
@@ -309,3 +324,20 @@ async def health(request: Request) -> HealthResponse:
         model_config_summary=config_summary,
         warnings=warnings,
     )
+
+
+@app.post(
+    "/api/v1/videos/upload",
+    response_model=VideoUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Videos"],
+    responses={
+        400: {"model": ErrorResponse, "description": "Empty, invalid, or unreadable video"},
+        413: {"model": ErrorResponse, "description": "Upload exceeds maximum allowed size"},
+        415: {"model": ErrorResponse, "description": "Unsupported extension or content type"},
+        500: {"model": ErrorResponse, "description": "Unexpected internal server error"},
+    },
+)
+async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
+    """Upload and validate an MP4 video without executing deepfake detection."""
+    return await save_and_validate_video_upload(file)

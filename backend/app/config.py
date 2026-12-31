@@ -25,6 +25,10 @@ DEFAULT_FACE_SCORE_THRESHOLD: float = 0.6
 DEFAULT_FACE_NMS_THRESHOLD: float = 0.3
 DEFAULT_FACE_TOP_K: int = 5000
 DEFAULT_INTERVAL_GAP_MULTIPLIER: float = 1.5
+DEFAULT_MAX_UPLOAD_SIZE_BYTES: int = 100 * 1024 * 1024  # 100 MB
+DEFAULT_UPLOAD_CHUNK_SIZE_BYTES: int = 1024 * 1024  # 1 MB streaming chunks
+DEFAULT_ALLOWED_VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4",)
+DEFAULT_ALLOWED_VIDEO_MIME_TYPES: tuple[str, ...] = ("video/mp4",)
 
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
@@ -137,10 +141,10 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.7.0"
-    phase: str = "Phase 6 - Suspicious Interval Identification"
+    app_version: str = "0.8.0"
+    phase: str = "Phase 7 - Video Upload and Validation API"
     modality: str = "video-only"
-    # Video upload/detection API endpoints are not implemented until later phases.
+    # Detection endpoints are not implemented yet; upload validation runs no inference.
     inference_enabled: bool = False
     sampling_strategy: str = DEFAULT_SAMPLING_STRATEGY
     face_crop_padding_ratio: float = DEFAULT_FACE_CROP_PADDING_RATIO
@@ -148,6 +152,14 @@ class Settings:
     face_nms_threshold: float = DEFAULT_FACE_NMS_THRESHOLD
     face_top_k: int = DEFAULT_FACE_TOP_K
     interval_gap_multiplier: float = DEFAULT_INTERVAL_GAP_MULTIPLIER
+    max_upload_size_bytes: int = field(
+        default_factory=lambda: int(
+            os.getenv("REALREEL_MAX_UPLOAD_SIZE_BYTES", str(DEFAULT_MAX_UPLOAD_SIZE_BYTES))
+        )
+    )
+    upload_chunk_size_bytes: int = DEFAULT_UPLOAD_CHUNK_SIZE_BYTES
+    allowed_video_extensions: tuple[str, ...] = DEFAULT_ALLOWED_VIDEO_EXTENSIONS
+    allowed_video_mime_types: tuple[str, ...] = DEFAULT_ALLOWED_VIDEO_MIME_TYPES
 
     backend_dir: Path = BACKEND_DIR
     config_path: Path = field(

@@ -343,6 +343,25 @@ class VideoPredictionResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Phase 7 video upload & validation schemas
+# ---------------------------------------------------------------------------
+
+
+class VideoUploadResponse(BaseModel):
+    """Structured response returned after a video upload passes validation."""
+
+    status: Literal["uploaded"] = "uploaded"
+    video_id: str
+    stored_filename: str
+    original_filename: str
+    content_type: str
+    file_size_bytes: int = Field(gt=0)
+    metadata: VideoMetadata
+    detection_executed: bool = False
+    message: str
+
+
+# ---------------------------------------------------------------------------
 # Phase 2+ / Phase 3B+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
 
