@@ -328,13 +328,20 @@ async def health(request: Request) -> HealthResponse:
         getattr(route, "path", None) == "/api/v1/videos/{video_id}/detect"
         for route in request.app.routes
     )
+    runtime_inference_ready = bool(
+        settings.inference_enabled
+        and config_loaded
+        and model_loaded
+        and face_detector_initialized
+        and detection_endpoint_registered
+    )
 
     return HealthResponse(
         status=overall_status,
         project=settings.app_name,
         modality=settings.modality,
         phase=settings.phase,
-        inference_enabled=settings.inference_enabled,
+        inference_enabled=runtime_inference_ready,
         device=resolved_device,
         config_loaded=config_loaded,
         model_loaded=model_loaded,
@@ -376,7 +383,10 @@ async def upload_video(file: UploadFile = File(...)) -> VideoUploadResponse:
         404: {"model": ErrorResponse, "description": "Uploaded video not found"},
         422: {
             "model": VideoPredictionResult,
-            "description": "Video unreadable or insufficient usable frames for classification",
+            "description": (
+                "Video unreadable (ErrorResponse) or all frames failed / insufficient "
+                "usable frames (VideoPredictionResult with predicted_label=null)"
+            ),
         },
         500: {"model": ErrorResponse, "description": "Unexpected internal server error"},
     },

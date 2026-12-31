@@ -192,3 +192,12 @@ curl -X POST http://127.0.0.1:8000/api/v1/videos/a1b2c3d4e5f6471892a3b4c5d6e7f80
 - `REALREEL_UPLOADS_DIR` (default: `uploads`)
 - `REALREEL_MAX_UPLOAD_SIZE_BYTES` (default: `104857600`)
 - `REALREEL_DEVICE` (default: `auto`)
+
+## Operational Reliability Notes
+
+- **Startup & readiness (`GET /health`):** On startup, the backend loads `realreel_config.json`, the EfficientNet-B0 checkpoint, and the YuNet ONNX detector separately. `/health` reports `model_loaded`, `face_detector_initialized`, `detection_endpoint_registered`, and `inference_enabled` independently. If either model component fails to load, `status` is `"degraded"` and `inference_enabled` is `false` (even though the route remains registered).
+- **Upload-to-detection workflow:** Call `POST /api/v1/videos/upload` to stream and validate an `.mp4`, then pass the returned 32-character `video_id` to `POST /api/v1/videos/{video_id}/detect`.
+- **CPU inference serialization:** Inference runs synchronously inside FastAPI's threadpool and is serialized via `app.state.inference_lock` (`threading.Lock`) to protect shared CPU EfficientNet-B0 memory and YuNet's stateful `setInputSize()`. Concurrent detection calls execute sequentially rather than in parallel.
+- **Partial & full failures:** If some sampled frames fail inference, `/detect` returns `200 OK` with `aggregation_status: "partial"`, aggregates only successful frames, and lists failed frames in `failed_errors`. If all frames fail or no usable frames exist, `/detect` returns `422 Unprocessable Content` with `predicted_label: null`.
+- **Uploaded video retention:** Successfully uploaded videos remain on disk under `backend/uploads/` after detection so repeated requests for the same `video_id` succeed without re-uploading. Failed or invalid uploads are cleaned up immediately.
+- **Known limitations:** Inference is CPU-only on this environment, concurrent detection requests serialize behind one lock, and estimated suspicious intervals are heuristic approximations rather than ground-truth-validated boundaries.
