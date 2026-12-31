@@ -258,9 +258,6 @@ class TestVideoProcessorPhase3A(unittest.TestCase):
             self.assertEqual(len(release_calls), 3)
 
     def test_13_deferred_methods_raise_not_implemented(self) -> None:
-        dummy_frame = np.zeros((100, 100, 3), dtype=np.uint8)
-        with self.assertRaises(NotImplementedError):
-            self.processor.detect_and_crop_face(dummy_frame)
         with self.assertRaises(NotImplementedError):
             self.processor.process_video(self.temp_path / "dummy.avi")
 

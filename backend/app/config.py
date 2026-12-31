@@ -20,6 +20,10 @@ IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
 IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
 EXPECTED_CLASS_MAPPING: dict[str, int] = {"FAKE": 0, "REAL": 1}
 DEFAULT_SAMPLING_STRATEGY: str = "uniform"
+DEFAULT_FACE_CROP_PADDING_RATIO: float = 0.20
+DEFAULT_FACE_SCORE_THRESHOLD: float = 0.6
+DEFAULT_FACE_NMS_THRESHOLD: float = 0.3
+DEFAULT_FACE_TOP_K: int = 5000
 
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
@@ -132,12 +136,16 @@ class Settings:
         "Video-only deepfake detection and suspicious segment estimation backend "
         "(no audio analysis, audio-video fusion, or lip-sync detection)."
     )
-    app_version: str = "0.3.0"
-    phase: str = "Phase 3A - Video Inspection, Frame Sampling and Preprocessing"
+    app_version: str = "0.4.0"
+    phase: str = "Phase 3B - Face Detection and Face Cropping Pipeline"
     modality: str = "video-only"
     # Video upload/detection API endpoints are not implemented until later phases.
     inference_enabled: bool = False
     sampling_strategy: str = DEFAULT_SAMPLING_STRATEGY
+    face_crop_padding_ratio: float = DEFAULT_FACE_CROP_PADDING_RATIO
+    face_score_threshold: float = DEFAULT_FACE_SCORE_THRESHOLD
+    face_nms_threshold: float = DEFAULT_FACE_NMS_THRESHOLD
+    face_top_k: int = DEFAULT_FACE_TOP_K
 
     backend_dir: Path = BACKEND_DIR
     config_path: Path = field(

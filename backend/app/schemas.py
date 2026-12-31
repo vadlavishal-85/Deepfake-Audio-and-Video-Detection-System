@@ -162,6 +162,81 @@ class VideoSamplingResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Phase 3B face detection & face-cropping schemas
+# ---------------------------------------------------------------------------
+
+
+class FaceBoundingBox(BaseModel):
+    """Axis-aligned pixel bounding box validated against frame boundaries."""
+
+    x1: int = Field(ge=0)
+    y1: int = Field(ge=0)
+    x2: int = Field(gt=0)
+    y2: int = Field(gt=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    area: int = Field(gt=0)
+
+
+class FaceDetection(BaseModel):
+    """Single validated face detection produced by YuNet."""
+
+    bbox: FaceBoundingBox
+    confidence: float = Field(ge=0.0, le=1.0)
+    raw_xywh: tuple[float, float, float, float] | None = None
+
+
+class FaceCropMetadata(BaseModel):
+    """Coordinates and dimensions describing a padded/clipped face crop."""
+
+    crop_bbox: FaceBoundingBox
+    padding_ratio: float = Field(ge=0.0)
+    source_width: int = Field(gt=0)
+    source_height: int = Field(gt=0)
+    output_width: int = Field(gt=0)
+    output_height: int = Field(gt=0)
+    clipped: bool = False
+
+
+class FaceDetectionResult(BaseModel):
+    """Complete face-detection and selection outcome for a single frame."""
+
+    face_detected: bool
+    detector_name: str = "YuNet"
+    detections: list[FaceDetection] = Field(default_factory=list)
+    valid_face_count: int = Field(ge=0)
+    ignored_detection_count: int = Field(default=0, ge=0)
+    selected_face: FaceDetection | None = None
+    selected_bbox: FaceBoundingBox | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    crop_metadata: FaceCropMetadata | None = None
+    fallback_used: bool = False
+    fallback_reason: str | None = None
+    input_source: Literal["face_crop", "full_frame_fallback"]
+
+
+class SampledFrameFaceResult(BaseModel):
+    """Per-frame metadata linking Phase 3A sampling with Phase 3B face detection."""
+
+    frame_index: int = Field(ge=0)
+    timestamp_seconds: float = Field(ge=0.0)
+    original_width: int = Field(gt=0)
+    original_height: int = Field(gt=0)
+    face_detected: bool
+    detections: list[FaceDetection] = Field(default_factory=list)
+    valid_face_count: int = Field(ge=0)
+    ignored_detection_count: int = Field(default=0, ge=0)
+    selected_bbox: FaceBoundingBox | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    crop_metadata: FaceCropMetadata | None = None
+    output_width: int = Field(gt=0)
+    output_height: int = Field(gt=0)
+    fallback_used: bool
+    fallback_reason: str | None = None
+    input_source: Literal["face_crop", "full_frame_fallback"]
+
+
+# ---------------------------------------------------------------------------
 # Phase 2+ / Phase 3B+ schemas (not wired to HTTP endpoints yet)
 # ---------------------------------------------------------------------------
 
