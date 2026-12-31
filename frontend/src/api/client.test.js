@@ -114,6 +114,18 @@ test("checkHealth handles 200 OK, degraded response, and network failure", async
     () => checkHealth({ fetchImpl: async () => makeFakeResponse(500, { detail: "boom" }) }),
     (err) => err instanceof ApiError && err.status === 500
   );
+
+  await assert.rejects(
+    () =>
+      checkHealth({
+        timeoutMs: 20,
+        fetchImpl: async (_url, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      }),
+    (err) => err instanceof ApiError && err.errorType === "TimeoutError"
+  );
 });
 
 test("uploadVideo sends FormData with 'file' field and reports progress", async () => {

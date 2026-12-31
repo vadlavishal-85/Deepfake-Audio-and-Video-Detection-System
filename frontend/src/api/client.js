@@ -128,16 +128,51 @@ export function parseDetectionResponse(data) {
   return data;
 }
 
-export async function checkHealth({ baseUrl = API_BASE_URL, fetchImpl = fetch, signal } = {}) {
+export const DEFAULT_HEALTH_TIMEOUT_MS = 8000;
+
+export async function checkHealth({
+  baseUrl = API_BASE_URL,
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS,
+} = {}) {
   const url = buildApiUrl(API_ENDPOINTS.health, baseUrl);
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      throw new ApiError("Health check was cancelled.", { errorType: "AbortError" });
+    }
+    signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  const timer =
+    typeof timeoutMs === "number" && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
   let response;
   try {
-    response = await fetchImpl(url, { method: "GET", signal });
+    response = await fetchImpl(url, { method: "GET", signal: controller.signal });
   } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        `Backend health check timed out after ${Math.round(timeoutMs / 1000)}s.`,
+        { errorType: "TimeoutError" }
+      );
+    }
     if (err?.name === "AbortError") throw err;
     throw new ApiError("Unable to reach the REALREEL backend. Make sure FastAPI is running.", {
       errorType: "NetworkError",
     });
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onExternalAbort);
   }
 
   const text = await response.text();
