@@ -1,19 +1,40 @@
 import { ReportIcon } from "./Icons.jsx";
 import { formatDuration } from "../data/placeholders.js";
 
-export default function VideoDetailsCard({ videoFile, duration, dimensions }) {
+export default function VideoDetailsCard({
+  videoFile,
+  duration,
+  dimensions,
+  uploadResult,
+  detectionResult,
+}) {
+  const meta = detectionResult?.video_metadata || uploadResult?.metadata || null;
+  const summary = detectionResult?.summary || null;
+
+  const fileName = uploadResult?.original_filename || videoFile?.name || "—";
+  const resolvedDuration = meta?.duration_seconds ?? (duration > 0 ? duration : null);
   const resolution =
-    dimensions?.width > 0 && dimensions?.height > 0
+    meta?.resolution && meta.resolution !== "0x0"
+      ? meta.resolution.replace("x", " × ")
+      : dimensions?.width > 0 && dimensions?.height > 0
       ? `${dimensions.width} × ${dimensions.height}`
       : "—";
+  const fps = typeof meta?.fps === "number" ? `${meta.fps.toFixed(2)} FPS` : "—";
+  const totalFrames =
+    typeof meta?.total_frames === "number" && meta.total_frames > 0
+      ? meta.total_frames.toLocaleString()
+      : "—";
+  const sampledFrames = summary
+    ? `${summary.successful_frames} / ${summary.total_sampled_frames}`
+    : "10 (configured)";
 
   const rows = [
-    { label: "File Name", value: videoFile ? videoFile.name : "—" },
-    { label: "Duration", value: duration > 0 ? formatDuration(duration) : "—" },
+    { label: "File Name", value: fileName },
+    { label: "Duration", value: resolvedDuration !== null ? formatDuration(resolvedDuration) : "—" },
     { label: "Resolution", value: resolution },
-    { label: "Frame Rate", value: "— FPS" },
-    { label: "Total Frames", value: "—" },
-    { label: "Sampled Frames", value: "10 (configured)" },
+    { label: "Frame Rate", value: fps },
+    { label: "Total Frames", value: totalFrames },
+    { label: "Sampled Frames", value: sampledFrames },
   ];
 
   return (
@@ -31,7 +52,7 @@ export default function VideoDetailsCard({ videoFile, duration, dimensions }) {
         {rows.map((row) => (
           <div key={row.label} className="details-row">
             <dt className="details-row__label">{row.label}</dt>
-            <dd className="details-row__value" title={row.value}>
+            <dd className="details-row__value" title={String(row.value)}>
               {row.value}
             </dd>
           </div>
@@ -39,8 +60,9 @@ export default function VideoDetailsCard({ videoFile, duration, dimensions }) {
       </dl>
 
       <p className="card__hint">
-        Frame rate and total frame count are populated from OpenCV metadata after
-        backend integration.
+        {meta
+          ? "Metadata verified by OpenCV on the FastAPI backend."
+          : "Frame rate and total frame count populate from OpenCV metadata after upload."}
       </p>
     </section>
   );

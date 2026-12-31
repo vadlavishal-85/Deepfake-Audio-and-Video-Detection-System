@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { FilmIcon, UploadIcon } from "./Icons.jsx";
+import { AlertTriangleIcon, FilmIcon, UploadIcon } from "./Icons.jsx";
 import { formatDuration } from "../data/placeholders.js";
 
 export default function VideoPlayerCard({
@@ -8,7 +8,12 @@ export default function VideoPlayerCard({
   videoFile,
   duration,
   currentTime,
+  validationError,
+  isAnalyzing,
+  canAnalyze,
+  hasError,
   onSelectLocalVideo,
+  onAnalyze,
   onClearVideo,
   onLoadedMetadata,
   onTimeUpdate,
@@ -50,17 +55,18 @@ export default function VideoPlayerCard({
             <div className="video-empty__icon" aria-hidden="true">
               <UploadIcon size={26} />
             </div>
-            <h2 className="video-empty__title">Select a local MP4 video to preview</h2>
+            <h2 className="video-empty__title">Select an MP4 video to analyze</h2>
             <p className="video-empty__copy">
-              Preview runs strictly in your browser. Backend upload and deepfake
-              analysis will be connected in the next phase.
+              The video previews locally first and is only uploaded to the backend
+              when you click <strong>Analyze Video</strong>.
             </p>
             <button
               type="button"
               className="btn-primary"
+              disabled={isAnalyzing}
               onClick={() => inputRef.current?.click()}
             >
-              Choose Local Video
+              Choose MP4 Video
             </button>
           </div>
         )}
@@ -70,9 +76,17 @@ export default function VideoPlayerCard({
           type="file"
           accept="video/mp4,.mp4"
           className="sr-only"
+          disabled={isAnalyzing}
           onChange={handleFileChange}
         />
       </div>
+
+      {validationError && (
+        <div className="inline-alert inline-alert--error" role="alert">
+          <AlertTriangleIcon size={15} />
+          <span>{validationError}</span>
+        </div>
+      )}
 
       <div className="video-toolbar">
         <div className="video-toolbar__meta">
@@ -100,15 +114,25 @@ export default function VideoPlayerCard({
         <div className="video-toolbar__actions">
           <button
             type="button"
+            className="btn-primary"
+            disabled={!canAnalyze || isAnalyzing}
+            onClick={onAnalyze}
+          >
+            {isAnalyzing ? "Analyzing…" : hasError ? "Retry Analysis" : "Analyze Video"}
+          </button>
+          <button
+            type="button"
             className="btn-secondary"
+            disabled={isAnalyzing}
             onClick={() => inputRef.current?.click()}
           >
-            {videoUrl ? "Replace Video" : "Load Preview"}
+            {videoUrl ? "Replace Video" : "Load Video"}
           </button>
           {videoUrl && (
             <button
               type="button"
               className="btn-ghost"
+              disabled={isAnalyzing}
               onClick={onClearVideo}
             >
               Clear

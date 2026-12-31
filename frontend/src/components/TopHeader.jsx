@@ -1,6 +1,24 @@
 import { MenuIcon, VideoCameraIcon } from "./Icons.jsx";
 
-export default function TopHeader({ title, subtitle, onOpenMenu }) {
+export default function TopHeader({ title, subtitle, healthState, onOpenMenu }) {
+  const pillClass =
+    healthState === "ok"
+      ? "mode-pill mode-pill--online"
+      : healthState === "degraded"
+      ? "mode-pill mode-pill--degraded"
+      : healthState === "offline"
+      ? "mode-pill mode-pill--offline"
+      : "mode-pill";
+
+  const pillLabel =
+    healthState === "ok"
+      ? "Backend Online · Ready"
+      : healthState === "degraded"
+      ? "Backend Degraded"
+      : healthState === "offline"
+      ? "Backend Offline"
+      : "Checking Backend…";
+
   return (
     <header className="top-header">
       <div className="top-header__left">
@@ -22,7 +40,10 @@ export default function TopHeader({ title, subtitle, onOpenMenu }) {
       </div>
 
       <div className="top-header__right">
-        <span className="mode-pill">UI Foundation · Offline Preview</span>
+        <span className={pillClass} role="status">
+          <span className="mode-pill__dot" aria-hidden="true" />
+          {pillLabel}
+        </span>
       </div>
 
       <svg
