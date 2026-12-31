@@ -237,6 +237,8 @@ export default function App() {
     setActiveView("new-analysis");
   };
 
+  const suspiciousThreshold =
+    healthData?.model_config_summary?.frame_suspiciousness_threshold ?? 0.7;
   const headerInfo = HEADER_META[activeView] || HEADER_META["new-analysis"];
 
   return (
@@ -290,6 +292,7 @@ export default function App() {
                     detectionResult={detectionResult}
                     isAnalyzing={isAnalyzing}
                     phase={phase}
+                    errorMessage={analysisError}
                   />
                 </div>
               </div>
@@ -302,12 +305,16 @@ export default function App() {
                     currentTime={currentTime}
                     duration={duration}
                     detectionResult={detectionResult}
+                    phase={phase}
+                    suspiciousThreshold={suspiciousThreshold}
                     onTogglePlay={handleTogglePlay}
                     onSeekPct={handleSeekPct}
                     onSeekSeconds={handleSeek}
                   />
                   <FrameEvidenceCard
                     detectionResult={detectionResult}
+                    phase={phase}
+                    suspiciousThreshold={suspiciousThreshold}
                     hasVideo={Boolean(videoUrl)}
                     onSeekSeconds={handleSeek}
                   />

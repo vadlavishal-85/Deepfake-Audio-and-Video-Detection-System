@@ -1,5 +1,5 @@
 import { ReportIcon } from "./Icons.jsx";
-import { formatDuration } from "../data/placeholders.js";
+import { buildVideoDetailRows } from "../utils/resultFormatting.js";
 
 export default function VideoDetailsCard({
   videoFile,
@@ -8,34 +8,13 @@ export default function VideoDetailsCard({
   uploadResult,
   detectionResult,
 }) {
-  const meta = detectionResult?.video_metadata || uploadResult?.metadata || null;
-  const summary = detectionResult?.summary || null;
-
-  const fileName = uploadResult?.original_filename || videoFile?.name || "—";
-  const resolvedDuration = meta?.duration_seconds ?? (duration > 0 ? duration : null);
-  const resolution =
-    meta?.resolution && meta.resolution !== "0x0"
-      ? meta.resolution.replace("x", " × ")
-      : dimensions?.width > 0 && dimensions?.height > 0
-      ? `${dimensions.width} × ${dimensions.height}`
-      : "—";
-  const fps = typeof meta?.fps === "number" ? `${meta.fps.toFixed(2)} FPS` : "—";
-  const totalFrames =
-    typeof meta?.total_frames === "number" && meta.total_frames > 0
-      ? meta.total_frames.toLocaleString()
-      : "—";
-  const sampledFrames = summary
-    ? `${summary.successful_frames} / ${summary.total_sampled_frames}`
-    : "10 (configured)";
-
-  const rows = [
-    { label: "File Name", value: fileName },
-    { label: "Duration", value: resolvedDuration !== null ? formatDuration(resolvedDuration) : "—" },
-    { label: "Resolution", value: resolution },
-    { label: "Frame Rate", value: fps },
-    { label: "Total Frames", value: totalFrames },
-    { label: "Sampled Frames", value: sampledFrames },
-  ];
+  const { rows, hasBackendMetadata, hasSummary } = buildVideoDetailRows({
+    videoFile,
+    duration,
+    dimensions,
+    uploadResult,
+    detectionResult,
+  });
 
   return (
     <section className="card details-card" aria-label="Video details">
@@ -46,23 +25,35 @@ export default function VideoDetailsCard({
           </span>
           <h2 className="card__title">Video Details</h2>
         </div>
+        {hasBackendMetadata && (
+          <span className="placeholder-badge">Verified</span>
+        )}
       </div>
 
-      <dl className="details-list">
-        {rows.map((row) => (
-          <div key={row.label} className="details-row">
-            <dt className="details-row__label">{row.label}</dt>
-            <dd className="details-row__value" title={String(row.value)}>
-              {row.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {rows.length > 0 ? (
+        <dl className="details-list">
+          {rows.map((row) => (
+            <div key={row.label} className="details-row">
+              <dt className="details-row__label">{row.label}</dt>
+              <dd className="details-row__value" title={String(row.value)}>
+                {row.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <div className="empty-inline">
+          No video metadata available yet. Select an MP4 file and run analysis to view
+          verified details.
+        </div>
+      )}
 
       <p className="card__hint">
-        {meta
-          ? "Metadata verified by OpenCV on the FastAPI backend."
-          : "Frame rate and total frame count populate from OpenCV metadata after upload."}
+        {hasBackendMetadata
+          ? hasSummary
+            ? "Metadata verified by OpenCV and frame counts reported by the FastAPI backend."
+            : "Metadata verified by OpenCV on the FastAPI backend."
+          : "Only available fields are displayed. Full OpenCV metadata populates after upload."}
       </p>
     </section>
   );
